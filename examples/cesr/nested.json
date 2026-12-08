@@ -1,0 +1,11 @@
+{
+  "device": {
+    "name": "sensor",
+    "enabled": true
+  },
+  "readings": [
+    21,
+    22,
+    null
+  ]
+}

@@ -10,6 +10,7 @@ venv/
 env/
 ENV/
 .venv
+.venv-cesr/
 
 # IDE
 .vscode/

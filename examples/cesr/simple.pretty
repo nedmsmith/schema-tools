@@ -1,0 +1,7 @@
+0000..0004 -IAL  # GenericMapGroup, code=-I, 11 quadlets
+0004..0012   1AAFname  # label "name", Tag4, code=1AAF
+0012..0020   Yexample  # text "example", Tag7, code=Y
+0020..0028   0Mactive  # label "active", Tag6, code=0M
+0028..0032   1AAM  # true, Yes, code=1AAM
+0032..0040   0L_count  # label "count", Tag5, code=0L
+0040..0048   6HABAAA3  # decimal 3, Decimal_L2, code=6H

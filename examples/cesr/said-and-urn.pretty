@@ -1,0 +1,5 @@
+0000..0004 -IAj  # GenericMapGroup, code=-I, 35 quadlets
+0004..0012   1AAFsaid  # label "said", Tag4, code=1AAF
+0012..0056   IO3qr_Pxd0rSiIZzdwxtZAl-ORvDYtfW-zSYLd8O_RjL  # primitive, raw=edeaaff3f1774ad2888673770c6d64097e391bc362d7d6fb34982ddf0efd18cb, SHA2_256, code=I
+0056..0060   Xurn  # label "urn", Tag3, code=X
+0060..0144   6BAUAAB1cm46Y2VzcjpzYWlkOklPM3FyX1B4ZDByU2lJWnpkd3h0WkFsLU9SdkRZdGZXLXpTWUxkOE9fUmpM  # text "urn:cesr:said:IO3qr_Pxd0rSiIZzdwxtZAl-ORvDYtfW-zSYLd8O_RjL", Bytes_L2, code=6B

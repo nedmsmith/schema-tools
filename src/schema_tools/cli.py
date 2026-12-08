@@ -1,14 +1,106 @@
 """CLI entry point for schema-tools."""
 
 import json
+import math
+import sys
+from decimal import Decimal
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import typer
 
 from schema_tools.cbor import CborEncoder, CborDecoder
+from schema_tools.cesr import json_to_cesr
+from schema_tools.cesr.pretty import cesr_to_pretty
 
 app = typer.Typer(help="Schema transformation tooling")
+
+
+@app.command()
+def json2cesr(
+    input: Path = typer.Argument(..., help="Input JSON file"),
+    output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output CESR file"),
+    no_validate: bool = typer.Option(
+        False, "--no-validate", help="Explicitly allow unvalidated CESR output"
+    ),
+) -> None:
+    """Convert JSON to CESR 2.0 text without schema validation."""
+    if not no_validate:
+        typer.echo(
+            "Error: CESR schema validation is not implemented; "
+            "use --no-validate for debugging.",
+            err=True,
+        )
+        raise typer.Exit(1)
+
+    try:
+        with input.open(encoding="utf-8") as f:
+            data = json.load(
+                f,
+                parse_constant=_reject_nonfinite,
+                parse_float=_parse_finite_float,
+                object_pairs_hook=_unique_object,
+            )
+        encoded = json_to_cesr(data)
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError, RuntimeError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(1) from exc
+
+    typer.echo("Warning: CESR output has not been schema-validated.", err=True)
+    if output is not None:
+        try:
+            output.write_bytes(encoded)
+        except OSError as exc:
+            typer.echo(f"Error: {exc}", err=True)
+            raise typer.Exit(1) from exc
+    else:
+        typer.echo(encoded.decode("ascii"), nl=False)
+
+
+def _reject_nonfinite(value: str) -> None:
+    raise ValueError(f"Invalid JSON number: {value}")
+
+
+def _parse_finite_float(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number) or (number == 0 and Decimal(value) != 0):
+        raise ValueError(f"JSON number is outside the supported range: {value}")
+    return number
+
+
+def _unique_object(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+    result: Dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate JSON object key: {key!r}")
+        result[key] = value
+    return result
+
+
+def json2cesr_main() -> None:
+    typer.run(json2cesr)
+
+
+@app.command()
+def cesr2pretty(
+    input: Optional[Path] = typer.Argument(None, help="CESR text file; omit for stdin"),
+    output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output text file"),
+) -> None:
+    """Inspect CESR 2.0 text-domain generic maps, lists, and primitives."""
+    try:
+        data = input.read_bytes() if input is not None else sys.stdin.buffer.read()
+        pretty = cesr_to_pretty(data)
+        if output is not None:
+            output.write_text(pretty + "\n", encoding="utf-8")
+        else:
+            typer.echo(pretty)
+    except (OSError, UnicodeError, ValueError, RuntimeError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(1) from exc
+
+
+def cesr2pretty_main() -> None:
+    typer.run(cesr2pretty)
 
 
 @app.command()

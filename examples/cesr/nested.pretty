@@ -1,0 +1,12 @@
+0000..0004 -IAT  # GenericMapGroup, code=-I, 19 quadlets
+0004..0012   0Mdevice  # label "device", Tag6, code=0M
+0012..0016   -IAH  # GenericMapGroup, code=-I, 7 quadlets
+0016..0024     1AAFname  # label "name", Tag4, code=1AAF
+0024..0032     0Msensor  # text "sensor", Tag6, code=0M
+0032..0040     Yenabled  # label "enabled", Tag7, code=Y
+0040..0044     1AAM  # true, Yes, code=1AAM
+0044..0056   1AANreadings  # label "readings", Tag8, code=1AAN
+0056..0060   -JAF  # GenericListGroup, code=-J, 5 quadlets
+0060..0068     5HABAA21  # decimal 21, Decimal_L1, code=5H
+0068..0076     5HABAA22  # decimal 22, Decimal_L1, code=5H
+0076..0080     1AAK  # null, Null, code=1AAK
