@@ -4,13 +4,13 @@ build-backend = "hatchling.build"
 
 [project]
 name = "schema-tools"
-version = "0.1.0"
+version = "0.1.0a1"
 description = "Schema transformation tooling for CBOR, CDDL, CESR, and other formats"
 readme = "README.md"
 requires-python = ">=3.8"
 license = {file = "LICENSE"}
 authors = [
-    {name = "Ned Smith", email = "ned.smith@example.com"}
+    {name = "Ned Smith"}
 ]
 keywords = ["cbor", "cddl", "cesr", "schema", "serialization"]
 classifiers = [

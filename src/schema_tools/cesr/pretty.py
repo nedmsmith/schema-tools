@@ -118,3 +118,41 @@ def cesr_to_pretty(data: bytes) -> str:
         lines.append(f"{len(data):04d}..{len(data) + len(terminator):04d} "
                      f"{terminator!r}  # file line ending, not CESR")
     return "\n".join(lines)
+
+
+def cesr_to_keri_annotation(data: bytes) -> str:
+    """Annotate one CESR 2.0 text-domain KERI event using keripy."""
+    try:
+        from keri.core.annotating import annot, denot
+        from keri.core.coring import Verser
+        from keri.core.counting import Counter
+        from keri.kering import KeriError, Protocols
+    except ModuleNotFoundError as exc:
+        _keripy_import_error(exc)
+
+    if data.endswith(b"\r\n"):
+        data = data[:-2]
+    elif data.endswith(b"\n"):
+        data = data[:-1]
+    if not data:
+        raise ValueError("Empty CESR input")
+    try:
+        data.decode("ascii")
+    except UnicodeDecodeError as exc:
+        raise ValueError("KERI annotation requires CESR text-domain input") from exc
+
+    try:
+        counter = Counter(qb64b=data)
+        if counter.name not in ("FixBodyGroup", "BigFixBodyGroup"):
+            raise ValueError("KERI annotation requires a fixed-field event body")
+        if counter.fullSize + counter.byteCount() != len(data):
+            raise ValueError("Expected exactly one complete KERI event body without attachments")
+        version = Verser(qb64b=data[counter.fullSize:]).versage
+        if version.proto != Protocols.keri or version.pvrsn.major != 2:
+            raise ValueError("KERI annotation requires a KERI 2.x event")
+        annotated = annot(data)
+    except (KeriError, ValueError, KeyError) as exc:
+        raise ValueError(f"Cannot annotate KERI event: {exc}") from exc
+    if denot(annotated) != data:
+        raise ValueError("Keripy annotation did not preserve the complete CESR event")
+    return annotated.rstrip("\n")

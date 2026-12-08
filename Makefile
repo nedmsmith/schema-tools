@@ -20,13 +20,18 @@ examples: tools
 	trap 'rm -f "$$schema"' EXIT; \
 	input="$$(mktemp "$${TMPDIR:-/tmp}/schema-tools-input.XXXXXXXX")"; \
 	trap 'rm -f "$$schema" "$$input"' EXIT; \
-	echo "=== SAID primitive: CDDL validation ==="; \
+	echo "=== SAID JSON to CESR: CDDL validation ==="; \
 	curl -fsSL "https://raw.githubusercontent.com/WebOfTrust/ietf-said/2d707658a0c7da78417eb1e5b1c80bc20c8142d3/exports/said.cddl" -o "$$schema"; \
 	"$(CESR_VENV)/bin/python" -c 'import hashlib, pathlib, sys; actual = hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest(); expected = "9d997934e1e2014fc814b9ee6528b6b658a3bfe3d4e3cfb84beb05f74e98debf"; sys.exit("Error: unexpected SAID schema checksum" if actual != expected else 0)' "$$schema"; \
-	"$(CESR_VENV)/bin/python" -c 'import json, sys; json.dump(json.load(open(sys.argv[1], encoding="utf-8"))["said"], sys.stdout)' examples/cesr/said-and-urn.json > "$$input"; \
-	said="$$( "$(CESR_VENV)/bin/json2cesr" "$$input" --schema "$$schema" --rule said-cesr )"; \
-	"$(CESR_VENV)/bin/python" -c 'import json, sys; sys.exit("Error: encoded SAID differs from input" if json.load(open(sys.argv[1], encoding="utf-8")) != sys.argv[2] else 0)' "$$input" "$$said"; \
-	printf '%s\n' "$$said"; \
+	for name in said-sha-256 said-blake2b-512; do \
+		said="$$( "$(CESR_VENV)/bin/json2cesr" "examples/cesr/$$name.json" --said-json --schema "$$schema" --rule said-cesr )"; \
+		expected="$$(cat "examples/cesr/$$name.cesr")"; \
+		if [ "$$said" != "$$expected" ]; then \
+			echo "Error: $$name CESR does not match the example." >&2; \
+			exit 1; \
+		fi; \
+		printf '%s: %s\n' "$$name" "$$said"; \
+	done; \
 	printf '"hello"\n' > "$$input"; \
 	if error="$$( "$(CESR_VENV)/bin/json2cesr" "$$input" --schema "$$schema" --rule said-cesr 2>&1 )"; then \
 		echo "Error: the SAID schema accepted a non-SAID primitive." >&2; \

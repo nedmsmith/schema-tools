@@ -18,6 +18,13 @@ pip install uv
 uv sync
 ```
 
+To install the `0.1.0a1` CESR release from GitHub into an active Python 3.14
+environment:
+
+```bash
+uv pip install 'schema-tools[cesr] @ git+https://github.com/nedmsmith/schema-tools.git@v0.1.0a1'
+```
+
 ### CESR tools setup
 
 Install `uv` and `libsodium` first. On macOS, Homebrew installs `libsodium`
@@ -52,9 +59,10 @@ make examples
 ```
 
 This sets up the CESR tools, checks conversion and inspection against the
-existing examples, and validates a SAID primitive against a pinned `ietf-said`
-CDDL export. It requires `curl` and internet access to download the export,
-verifies its checksum, and does not overwrite the example files.
+existing examples, and converts SHA-256 and Blake2b-512 SAID JSON examples to
+CESR using a pinned `ietf-said` CDDL export. It requires `curl` and internet
+access to download the export, verifies its checksum, and does not overwrite
+the example files.
 
 ## Usage
 
@@ -88,6 +96,22 @@ JSON objects are maps of string keys to values. The output is CESR text
 keripy can decode the output back to the original JSON value and rejects data
 that does not round-trip faithfully. Keripy treats strings that parse as CESR
 primitives as encoded primitives; other strings are encoded as text.
+
+For an `ietf-said` algorithm/digest JSON object, use the explicit `--said-json`
+mode to decode the unpadded base64url digest and encode it with the matching
+CESR digest code:
+
+```bash
+json2cesr examples/cesr/said-sha-256.json --said-json \
+  --schema said.cddl --rule said-cesr --output output.cesr
+```
+
+This mode supports `sha-256`, `sha-512`, `sha3-256`, `sha3-512`,
+`blake2b-256`, `blake2b-512`, `blake2s-256`, `blake3-256`, and `blake3-512`.
+It rejects unknown algorithms, noncanonical base64url, and incorrect digest
+lengths. It converts the supplied digest; it does not calculate the digest or
+check it against a preimage. Without `--said-json`, objects remain generic CESR
+maps as before.
 
 See [examples/cesr](examples/cesr/) for JSON inputs, generated CESR text, and
 pretty-printed output. In the SAID and URN example, the standalone SAID is
@@ -141,6 +165,19 @@ One final text-file line ending is accepted and displayed separately.
 This initial inspector supports CESR 2.0 generic maps, lists, and unindexed
 primitives, not binary-domain input or other CESR group types. It does not
 perform CDDL schema validation.
+
+For a KERI event, opt in to keripy's event-specific annotations:
+
+```bash
+cesr2pretty --keri-annot examples/cesr/keri-inception.cesr
+```
+
+This mode supports one CESR 2.x text-domain, fixed-field KERI event body,
+without attachments. A final file newline is ignored. Binary CESR, generic
+maps, and event streams are not supported in this mode. The example uses a
+synthetic test key. Keripy generates the comments during inspection; they are
+not recovered from the wire. This output does not include byte offsets and is
+not CDDL or KERI event validation.
 
 ### As a Library
 

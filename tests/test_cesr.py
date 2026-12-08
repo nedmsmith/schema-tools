@@ -1,5 +1,7 @@
 """Tests for CESR conversion, validation, and inspection."""
 
+import base64
+import hashlib
 import json
 import shutil
 from pathlib import Path
@@ -7,8 +9,8 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from schema_tools.cesr import json_to_cesr
-from schema_tools.cesr.pretty import cesr_to_pretty
+from schema_tools.cesr import json_to_cesr, said_json_to_cesr
+from schema_tools.cesr.pretty import cesr_to_keri_annotation, cesr_to_pretty
 from schema_tools.cli import app
 
 
@@ -116,6 +118,111 @@ def test_cli_stdout_contains_only_cesr(tmp_path):
     assert result.exit_code == 0
     assert result.stdout == "-IAA"
     assert "has not been schema-validated" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("name", "digest"),
+    [
+        ("said-sha-256", hashlib.sha256(b"abc\n").digest()),
+        ("said-blake2b-512", hashlib.blake2b(b"abc\n").digest()),
+    ],
+)
+def test_said_json_encodes_known_digest_examples(name, digest):
+    coring = pytest.importorskip("keri.core.coring")
+    data = json.loads((EXAMPLES / f"{name}.json").read_text(encoding="utf-8"))
+    expected = (EXAMPLES / f"{name}.cesr").read_bytes().rstrip(b"\n")
+
+    encoded = said_json_to_cesr(data)
+
+    assert encoded == expected
+    assert coring.Matter(qb64b=encoded).raw == digest
+    assert json_to_cesr(data).startswith(b"-I")
+
+
+@pytest.mark.parametrize(
+    ("algorithm", "code", "length"),
+    [
+        ("blake3-256", "E", 32),
+        ("blake2b-256", "F", 32),
+        ("blake2s-256", "G", 32),
+        ("sha3-256", "H", 32),
+        ("sha-256", "I", 32),
+        ("blake3-512", "0D", 64),
+        ("blake2b-512", "0E", 64),
+        ("sha3-512", "0F", 64),
+        ("sha-512", "0G", 64),
+    ],
+)
+def test_said_json_selects_matching_cesr_digest_code(algorithm, code, length):
+    coring = pytest.importorskip("keri.core.coring")
+    digest = bytes(range(length))
+    data = {
+        "hash-alg-id": algorithm,
+        "hash-value": base64.urlsafe_b64encode(digest).decode("ascii").rstrip("="),
+    }
+
+    encoded = said_json_to_cesr(data)
+    material = coring.Matter(qb64b=encoded)
+
+    assert material.code == code
+    assert material.raw == digest
+
+
+@pytest.mark.skipif(shutil.which("cddl") is None, reason="cddl executable not installed")
+def test_cli_said_json_checks_encoded_primitive(tmp_path):
+    pytest.importorskip("keri.core.coring")
+    schema = tmp_path / "schema.cddl"
+    output = tmp_path / "output.cesr"
+    schema.write_text('root = "I" .cat (tstr .size 43)\n', encoding="utf-8")
+    source = EXAMPLES / "said-sha-256.json"
+
+    result = runner.invoke(
+        app, ["json2cesr", str(source), "--said-json", "--schema", str(schema),
+              "-o", str(output)]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert output.read_bytes() == (EXAMPLES / "said-sha-256.cesr").read_bytes().rstrip(b"\n")
+    schema.write_text('root = "not-a-said"\n', encoding="utf-8")
+    result = runner.invoke(
+        app, ["json2cesr", str(source), "--said-json", "--schema", str(schema),
+              "-o", str(output)]
+    )
+    assert result.exit_code != 0
+    assert "CDDL validation failed" in result.stderr
+    assert output.read_bytes() == (EXAMPLES / "said-sha-256.cesr").read_bytes().rstrip(b"\n")
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        "7eqv8_F3StKIhnN3DG1kCX45G8Ni19b7NJgt3w79GMs",
+        {"hash-alg-id": "unknown", "hash-value": "AA"},
+        {"hash-alg-id": "sha-256"},
+        {"hash-alg-id": "sha-256", "hash-value": None},
+        {"hash-alg-id": "sha-256", "hash-value": "AA="},
+        {"hash-alg-id": "sha-256", "hash-value": "A"},
+        {"hash-alg-id": "sha-256",
+         "hash-value": "7eqv8_F3StKIhnN3DG1kCX45G8Ni19b7NJgt3w79GMt"},
+        {"hash-alg-id": "sha-256", "hash-value": "AA"},
+        {"hash-alg-id": "sha-256",
+         "hash-value": base64.urlsafe_b64encode(bytes(33)).decode("ascii").rstrip("=")},
+        {"hash-alg-id": "sha-256", "hash-value": "AA", "extra": 1},
+    ],
+)
+def test_cli_said_json_rejects_bad_input_without_writing(tmp_path, data):
+    pytest.importorskip("keri.core.coring")
+    source = tmp_path / "input.json"
+    output = tmp_path / "output.cesr"
+    source.write_text(json.dumps(data), encoding="utf-8")
+
+    result = runner.invoke(
+        app, ["json2cesr", str(source), "--said-json", "--no-validate", "-o", str(output)]
+    )
+
+    assert result.exit_code != 0
+    assert "Error:" in result.stderr
+    assert not output.exists()
 
 
 @pytest.mark.skipif(shutil.which("cddl") is None, reason="cddl executable not installed")
@@ -334,3 +441,103 @@ def test_pretty_cli_reads_stdin():
     assert result.exit_code == 0, result.output
     assert "GenericMapGroup" in result.stdout
     assert "file line ending, not CESR" in result.stdout
+
+
+def test_keri_annotation_cli_preserves_event_and_annotates_fields():
+    annotating = pytest.importorskip("keri.core.annotating")
+    event = (EXAMPLES / "keri-inception.cesr").read_bytes()
+
+    result = runner.invoke(app, ["cesr2pretty", "--keri-annot"], input=event)
+
+    assert result.exit_code == 0, result.output
+    assert "Key Event Counter FixBodyGroup" in result.stdout
+    assert "'t' message type Ilker Tag3 Ilk=icp" in result.stdout
+    assert "'k' Signing Key List Counter" in result.stdout
+    assert annotating.denot(result.stdout) == event.rstrip(b"\n")
+    assert not result.stdout.endswith("\n\n")
+
+
+def test_keri_annotation_supports_interaction_with_seal():
+    eventing = pytest.importorskip("keri.core.eventing")
+    annotating = pytest.importorskip("keri.core.annotating")
+    signing = pytest.importorskip("keri.core.signing")
+    kering = pytest.importorskip("keri.kering")
+    signer = signing.Signer(raw=bytes(range(32)))
+    inception = eventing.incept(keys=[signer.verfer.qb64], kind=kering.Kinds.cesr)
+    event = eventing.interact(
+        pre=inception.pre, dig=inception.said, kind=kering.Kinds.cesr,
+        data=[{"d": inception.said}],
+    )
+
+    annotation = cesr_to_keri_annotation(event.raw)
+
+    assert "Ilk=ixn" in annotation
+    assert "seal Sealer" in annotation
+    assert annotating.denot(annotation) == event.raw
+
+
+def test_keri_annotation_cli_writes_output_for_crlf_input(tmp_path):
+    annotating = pytest.importorskip("keri.core.annotating")
+    event = (EXAMPLES / "keri-inception.cesr").read_bytes().rstrip(b"\n")
+    source = tmp_path / "input.cesr"
+    output = tmp_path / "annotation.txt"
+    source.write_bytes(event + b"\r\n")
+
+    result = runner.invoke(app, ["cesr2pretty", str(source), "--keri-annot", "-o", str(output)])
+
+    assert result.exit_code == 0, result.output
+    annotation = output.read_text(encoding="utf-8")
+    assert annotating.denot(annotation) == event
+    assert annotation.endswith("\n") and not annotation.endswith("\n\n")
+
+
+def test_keri_annotation_rejects_lossy_annotator_output(monkeypatch):
+    annotating = pytest.importorskip("keri.core.annotating")
+    event = (EXAMPLES / "keri-inception.cesr").read_bytes()
+    monkeypatch.setattr(annotating, "annot", lambda data: "-FAu # incomplete\n")
+
+    with pytest.raises(ValueError, match="did not preserve the complete CESR event"):
+        cesr_to_keri_annotation(event)
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        (b"", "Empty CESR"),
+        (b"\xff", "text-domain"),
+        (b"-IAA", "fixed-field event body"),
+        (b"-FAA", "Cannot annotate KERI event"),
+    ],
+)
+def test_keri_annotation_rejects_unsupported_input(data, message):
+    pytest.importorskip("keri.core.annotating")
+
+    with pytest.raises(ValueError, match=message):
+        cesr_to_keri_annotation(data)
+
+
+def test_keri_annotation_rejects_bad_frames_and_preserves_output(tmp_path):
+    pytest.importorskip("keri.core.annotating")
+    event = (EXAMPLES / "keri-inception.cesr").read_bytes().rstrip(b"\n")
+    source = tmp_path / "input.cesr"
+    output = tmp_path / "annotation.txt"
+    output.write_text("existing", encoding="utf-8")
+
+    for data in (event[:-4], event + b"-KAA", b"-FAv" + event[4:]):
+        source.write_bytes(data)
+        result = runner.invoke(
+            app, ["cesr2pretty", str(source), "--keri-annot", "-o", str(output)]
+        )
+        assert result.exit_code != 0
+        assert "exactly one complete KERI event" in result.stderr
+        assert output.read_text(encoding="utf-8") == "existing"
+
+
+def test_keri_annotation_rejects_non_keri_and_unsupported_event_type():
+    pytest.importorskip("keri.core.annotating")
+    event = (EXAMPLES / "keri-inception.cesr").read_bytes().rstrip(b"\n")
+
+    with pytest.raises(ValueError, match="requires a KERI 2.x event"):
+        cesr_to_keri_annotation(event.replace(b"KERI", b"ACDC", 1))
+    with pytest.raises(ValueError, match="Unexpected message type"):
+        cesr_to_keri_annotation(event.replace(b"Xicp", b"Xrct", 1))

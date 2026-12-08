@@ -10,8 +10,8 @@ from typing import Any, Dict, List, Optional, Tuple
 import typer
 
 from schema_tools.cbor import CborEncoder, CborDecoder
-from schema_tools.cesr import json_to_cesr
-from schema_tools.cesr.pretty import cesr_to_pretty
+from schema_tools.cesr import json_to_cesr, said_json_to_cesr
+from schema_tools.cesr.pretty import cesr_to_keri_annotation, cesr_to_pretty
 from schema_tools.cesr.validate import validate_cesr_primitive
 
 app = typer.Typer(help="Schema transformation tooling")
@@ -23,6 +23,9 @@ def json2cesr(
     output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output CESR file"),
     schema: Optional[Path] = typer.Option(None, "--schema", help="CDDL schema file"),
     rule: Optional[str] = typer.Option(None, "--rule", help="CDDL root rule to validate"),
+    said_json: bool = typer.Option(
+        False, "--said-json", help="Encode a SAID algorithm/digest JSON object"
+    ),
     no_validate: bool = typer.Option(
         False, "--no-validate", help="Explicitly allow unvalidated CESR output"
     ),
@@ -47,7 +50,7 @@ def json2cesr(
                 parse_float=_parse_finite_float,
                 object_pairs_hook=_unique_object,
             )
-        encoded = json_to_cesr(data)
+        encoded = said_json_to_cesr(data) if said_json else json_to_cesr(data)
         if schema is not None:
             warnings = validate_cesr_primitive(encoded, schema, rule)
             if warnings:
@@ -96,11 +99,14 @@ def json2cesr_main() -> None:
 def cesr2pretty(
     input: Optional[Path] = typer.Argument(None, help="CESR text file; omit for stdin"),
     output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output text file"),
+    keri_annot: bool = typer.Option(
+        False, "--keri-annot", help="Use keripy's KERI event annotations"
+    ),
 ) -> None:
-    """Inspect CESR 2.0 text-domain generic maps, lists, and primitives."""
+    """Inspect CESR 2.0 text or annotate a KERI event."""
     try:
         data = input.read_bytes() if input is not None else sys.stdin.buffer.read()
-        pretty = cesr_to_pretty(data)
+        pretty = cesr_to_keri_annotation(data) if keri_annot else cesr_to_pretty(data)
         if output is not None:
             output.write_text(pretty + "\n", encoding="utf-8")
         else:
