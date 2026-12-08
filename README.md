@@ -43,23 +43,43 @@ cesr2pretty examples/cesr/simple.cesr
 into a separate Python 3.14 environment. In a new shell, activate that
 environment and, on macOS, set `DYLD_LIBRARY_PATH` again.
 
+To exercise the examples from the project root, install the Ruby `cddl` tool
+and run:
+
+```bash
+gem install cddl -v 0.12.14
+make examples
+```
+
+This sets up the CESR tools, checks conversion and inspection against the
+existing examples, and validates a SAID primitive against a pinned `ietf-said`
+CDDL export. It requires `curl` and internet access to download the export,
+verifies its checksum, and does not overwrite the example files.
+
 ## Usage
+
+### CESR implementation
+
+The CESR tools depend on keripy (`keri`), currently pinned to `2.1.0.dev0`.
+`json2cesr` uses keripy's mapper to encode JSON values; `cesr2pretty` uses
+keripy's parsers and code tables to inspect them. The tables are used at
+runtime, not copied into this project, although the inspector limits which
+group types it supports.
+
+These tools are therefore not an independent CESR implementation. Their
+round-trip checks also use keripy and are not an independent interoperability
+test.
 
 ### As a CLI Tool
 
 ```bash
 schema-tools cbor encode --input data.json --output data.cbor
 schema-tools cbor decode --input data.cbor
-schema-tools cddl validate --schema schema.cddl --input data.cbor
 ```
 
 ### JSON to CESR prototype
 
 After completing [CESR tools setup](#cesr-tools-setup):
-
-```bash
-json2cesr --no-validate input.json --output output.cesr
-```
 
 `schema-tools json2cesr` provides the same command. It uses keripy's CESR 2.0
 generic mapper for JSON objects, arrays, and values, including nested structures.
@@ -74,11 +94,36 @@ pretty-printed output. In the SAID and URN example, the standalone SAID is
 encoded as a CESR primitive, while the URN is encoded as text; its embedded
 SAID is not encoded as a separate primitive.
 
-This prototype does **not** validate against CDDL or perform KERI event-specific
-serialization or SAID derivation. `--no-validate` is required and the command
-warns on stderr; use the output only for debugging. Root values other than
-objects use keripy's internal generic-value serializer, which is tied to the
-pinned keripy prerelease.
+For CDDL validation, install Carsten Bormann's Ruby `cddl` tool (tested with
+version 0.12.14) and make sure it is on `PATH`:
+
+```bash
+gem install cddl -v 0.12.14
+json2cesr input.json --schema said.cddl --rule said-cesr --output output.cesr
+```
+
+Supply a local schema, for example the
+[`ietf-said` CDDL export](https://github.com/WebOfTrust/ietf-said/blob/2d707658a0c7da78417eb1e5b1c80bc20c8142d3/exports/said.cddl).
+Without `--rule`, the schema's first rule is used. Validation currently accepts
+only output consisting of **one CESR primitive**: it passes that primitive's
+exact encoded text to the CDDL validator as a JSON string. Maps, lists, and
+other multi-part CESR output are not supported in validated mode. Validation
+occurs before output is written; a mismatch, invalid schema, or unavailable
+validator fails the command.
+
+CDDL checks only what the supplied schema expresses. For example, the current
+`said-cesr` rule checks code, length, and alphabet, but does not establish that
+a digest was computed or encoded correctly. Neither conversion nor validation
+performs KERI event-specific serialization or SAID derivation.
+
+For debugging without schema validation, explicitly opt in:
+
+```bash
+json2cesr --no-validate input.json --output output.cesr
+```
+
+This warns on stderr. Root values other than objects use keripy's internal
+generic-value serializer, which is tied to the pinned keripy prerelease.
 
 ### CESR inspection
 

@@ -1,6 +1,17 @@
 UV ?= uv
 CESR_VENV ?= .venv-cesr
 
+define cesr_library_setup
+libdir=""; \
+if [ "$$(uname -s)" = Darwin ] && command -v brew >/dev/null 2>&1; then \
+	prefix="$$(brew --prefix libsodium 2>/dev/null)" || prefix=""; \
+	if [ -n "$$prefix" ] && [ -f "$$prefix/lib/libsodium.dylib" ]; then \
+		libdir="$$prefix/lib"; \
+		export DYLD_LIBRARY_PATH="$$libdir$${DYLD_LIBRARY_PATH:+:$$DYLD_LIBRARY_PATH}"; \
+	fi; \
+fi;
+endef
+
 .PHONY: tools
 tools:
 	@if [ -L "$(CESR_VENV)" ]; then \
@@ -20,14 +31,7 @@ tools:
 	@python=3.14; \
 	if [ -e "$(CESR_VENV)" ]; then python="$(CESR_VENV)/bin/python"; fi; \
 	UV_PROJECT_ENVIRONMENT="$(CESR_VENV)" $(UV) sync --locked --inexact --extra cesr --python "$$python"
-	@libdir=""; \
-	if [ "$$(uname -s)" = Darwin ] && command -v brew >/dev/null 2>&1; then \
-		prefix="$$(brew --prefix libsodium 2>/dev/null)" || prefix=""; \
-		if [ -n "$$prefix" ] && [ -f "$$prefix/lib/libsodium.dylib" ]; then \
-			libdir="$$prefix/lib"; \
-			export DYLD_LIBRARY_PATH="$$libdir$${DYLD_LIBRARY_PATH:+:$$DYLD_LIBRARY_PATH}"; \
-		fi; \
-	fi; \
+	@$(cesr_library_setup) \
 	if ! "$(CESR_VENV)/bin/python" -c 'from keri.core.mapping import Mapper' ; then \
 		echo "Error: Unable to import keripy; check the error above and ensure libsodium is discoverable." >&2; \
 		exit 1; \

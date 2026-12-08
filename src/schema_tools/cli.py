@@ -12,6 +12,7 @@ import typer
 from schema_tools.cbor import CborEncoder, CborDecoder
 from schema_tools.cesr import json_to_cesr
 from schema_tools.cesr.pretty import cesr_to_pretty
+from schema_tools.cesr.validate import validate_cesr_primitive
 
 app = typer.Typer(help="Schema transformation tooling")
 
@@ -20,17 +21,22 @@ app = typer.Typer(help="Schema transformation tooling")
 def json2cesr(
     input: Path = typer.Argument(..., help="Input JSON file"),
     output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output CESR file"),
+    schema: Optional[Path] = typer.Option(None, "--schema", help="CDDL schema file"),
+    rule: Optional[str] = typer.Option(None, "--rule", help="CDDL root rule to validate"),
     no_validate: bool = typer.Option(
         False, "--no-validate", help="Explicitly allow unvalidated CESR output"
     ),
 ) -> None:
-    """Convert JSON to CESR 2.0 text without schema validation."""
-    if not no_validate:
+    """Convert JSON to CESR 2.0 text, optionally checking a primitive against CDDL."""
+    if (schema is None and not no_validate) or (schema is not None and no_validate):
         typer.echo(
-            "Error: CESR schema validation is not implemented; "
-            "use --no-validate for debugging.",
+            "Error: provide --schema for CDDL validation or --no-validate for debugging, "
+            "but not both.",
             err=True,
         )
+        raise typer.Exit(1)
+    if rule is not None and schema is None:
+        typer.echo("Error: --rule requires --schema.", err=True)
         raise typer.Exit(1)
 
     try:
@@ -42,11 +48,16 @@ def json2cesr(
                 object_pairs_hook=_unique_object,
             )
         encoded = json_to_cesr(data)
+        if schema is not None:
+            warnings = validate_cesr_primitive(encoded, schema, rule)
+            if warnings:
+                typer.echo(warnings, err=True)
     except (OSError, UnicodeError, json.JSONDecodeError, ValueError, RuntimeError) as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(1) from exc
 
-    typer.echo("Warning: CESR output has not been schema-validated.", err=True)
+    if no_validate:
+        typer.echo("Warning: CESR output has not been schema-validated.", err=True)
     if output is not None:
         try:
             output.write_bytes(encoded)

@@ -1,6 +1,7 @@
-"""Tests for the unvalidated CESR conversion prototype."""
+"""Tests for CESR conversion, validation, and inspection."""
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -115,6 +116,118 @@ def test_cli_stdout_contains_only_cesr(tmp_path):
     assert result.exit_code == 0
     assert result.stdout == "-IAA"
     assert "has not been schema-validated" in result.stderr
+
+
+@pytest.mark.skipif(shutil.which("cddl") is None, reason="cddl executable not installed")
+def test_cli_validates_encoded_primitive_with_selected_rule(tmp_path):
+    pytest.importorskip("keri.core.mapping")
+    source = tmp_path / "input.json"
+    schema = tmp_path / "schema.cddl"
+    encoded = "IO3qr_Pxd0rSiIZzdwxtZAl-ORvDYtfW-zSYLd8O_RjL"
+    source.write_text(json.dumps(encoded), encoding="utf-8")
+    schema.write_text(
+        'root = int\nsaid-cesr = tstr .regexp "I[A-Za-z0-9_-]{43}"\n',
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(app, ["json2cesr", str(source), "--schema", str(schema),
+                                 "--rule", "said-cesr"])
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == encoded
+    assert "has not been schema-validated" not in result.stderr
+
+    result = runner.invoke(app, ["json2cesr", str(source), "--schema", str(schema)])
+    assert result.exit_code != 0
+    assert "CDDL validation failed" in result.stderr
+    assert result.stdout == ""
+
+
+@pytest.mark.skipif(shutil.which("cddl") is None, reason="cddl executable not installed")
+def test_cli_checks_emitted_cesr_not_input_json(tmp_path):
+    pytest.importorskip("keri.core.mapping")
+    source = tmp_path / "input.json"
+    schema = tmp_path / "schema.cddl"
+    source.write_text(json.dumps("hello"))
+    schema.write_text('root = "0L_hello"\n')
+
+    result = runner.invoke(app, ["json2cesr", str(source), "--schema", str(schema)])
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "0L_hello"
+
+    schema.write_text('root = "hello"\n')
+    result = runner.invoke(app, ["json2cesr", str(source), "--schema", str(schema)])
+    assert result.exit_code != 0
+    assert result.stdout == ""
+
+
+@pytest.mark.skipif(shutil.which("cddl") is None, reason="cddl executable not installed")
+def test_cli_rejects_schema_mismatch_and_preserves_output(tmp_path):
+    pytest.importorskip("keri.core.mapping")
+    source = tmp_path / "input.json"
+    schema = tmp_path / "schema.cddl"
+    output = tmp_path / "output.cesr"
+    source.write_text(json.dumps("HO3qr_Pxd0rSiIZzdwxtZAl-ORvDYtfW-zSYLd8O_RjL"))
+    schema.write_text('said = tstr .regexp "I[A-Za-z0-9_-]{43}"\n')
+    output.write_bytes(b"existing")
+
+    result = runner.invoke(app, ["json2cesr", str(source), "--schema", str(schema),
+                                 "-o", str(output)])
+
+    assert result.exit_code != 0
+    assert "CDDL validation failed" in result.stderr
+    assert output.read_bytes() == b"existing"
+
+
+@pytest.mark.skipif(shutil.which("cddl") is None, reason="cddl executable not installed")
+def test_cli_rejects_missing_rule_and_invalid_schema(tmp_path):
+    pytest.importorskip("keri.core.mapping")
+    source = tmp_path / "input.json"
+    schema = tmp_path / "schema.cddl"
+    source.write_text(json.dumps("hello"))
+    schema.write_text("root = tstr\n")
+    result = runner.invoke(app, ["json2cesr", str(source), "--schema", str(schema),
+                                 "--rule", "missing"])
+    assert result.exit_code != 0
+    assert "CDDL validation failed" in result.stderr
+    assert result.stdout == ""
+
+    schema.write_text("root = [\n")
+    result = runner.invoke(app, ["json2cesr", str(source), "--schema", str(schema)])
+    assert result.exit_code != 0
+    assert "CDDL validation failed" in result.stderr
+    assert result.stdout == ""
+
+
+def test_cli_rejects_group_validation_and_missing_validator(tmp_path, monkeypatch):
+    pytest.importorskip("keri.core.mapping")
+    source = tmp_path / "input.json"
+    schema = tmp_path / "schema.cddl"
+    source.write_text("{}")
+    schema.write_text("root = tstr\n")
+    result = runner.invoke(app, ["json2cesr", str(source), "--schema", str(schema)])
+    assert result.exit_code != 0
+    assert "only a single CESR primitive" in result.stderr
+
+    source.write_text(json.dumps("IO3qr_Pxd0rSiIZzdwxtZAl-ORvDYtfW-zSYLd8O_RjL"))
+    monkeypatch.setenv("PATH", "")
+    result = runner.invoke(app, ["json2cesr", str(source), "--schema", str(schema)])
+    assert result.exit_code != 0
+    assert "requires the 'cddl' executable" in result.stderr
+    assert result.stdout == ""
+
+
+def test_cli_rejects_ambiguous_validation_options(tmp_path):
+    source = tmp_path / "input.json"
+    schema = tmp_path / "schema.cddl"
+    result = runner.invoke(app, ["json2cesr", str(source), "--schema", str(schema),
+                                 "--no-validate"])
+    assert result.exit_code != 0
+    assert "but not both" in result.stderr
+    result = runner.invoke(app, ["json2cesr", str(source), "--no-validate",
+                                 "--rule", "said-cesr"])
+    assert result.exit_code != 0
+    assert "--rule requires --schema" in result.stderr
 
 
 @pytest.mark.parametrize("name", ["simple", "nested", "said-and-urn"])
