@@ -10,11 +10,27 @@ from typing import Any, Dict, List, Optional, Tuple
 import typer
 
 from schema_tools.cbor import CborEncoder, CborDecoder
+from schema_tools.cbor.diagnostic import diagnostic_to_cbor, validate_cbor
 from schema_tools.cesr import json_to_cesr, said_json_to_cesr
 from schema_tools.cesr.pretty import cesr_to_keri_annotation, cesr_to_pretty
 from schema_tools.cesr.validate import validate_cesr_primitive
 
 app = typer.Typer(help="Schema transformation tooling")
+
+
+def _require_validation_options(
+    schema: Optional[Path], rule: Optional[str], no_validate: bool
+) -> None:
+    if (schema is None and not no_validate) or (schema is not None and no_validate):
+        typer.echo(
+            "Error: provide --schema for CDDL validation or --no-validate for debugging, "
+            "but not both.",
+            err=True,
+        )
+        raise typer.Exit(1)
+    if rule is not None and schema is None:
+        typer.echo("Error: --rule requires --schema.", err=True)
+        raise typer.Exit(1)
 
 
 @app.command()
@@ -31,16 +47,7 @@ def json2cesr(
     ),
 ) -> None:
     """Convert JSON to CESR 2.0 text, optionally checking a primitive against CDDL."""
-    if (schema is None and not no_validate) or (schema is not None and no_validate):
-        typer.echo(
-            "Error: provide --schema for CDDL validation or --no-validate for debugging, "
-            "but not both.",
-            err=True,
-        )
-        raise typer.Exit(1)
-    if rule is not None and schema is None:
-        typer.echo("Error: --rule requires --schema.", err=True)
-        raise typer.Exit(1)
+    _require_validation_options(schema, rule, no_validate)
 
     try:
         with input.open(encoding="utf-8") as f:
@@ -93,6 +100,42 @@ def _unique_object(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
 
 def json2cesr_main() -> None:
     typer.run(json2cesr)
+
+
+@app.command()
+def diag2cbor(
+    input: Optional[Path] = typer.Argument(None, help="Diagnostic file; omit for stdin"),
+    output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output CBOR file"),
+    schema: Optional[Path] = typer.Option(None, "--schema", help="CDDL schema file"),
+    rule: Optional[str] = typer.Option(None, "--rule", help="CDDL root rule to validate"),
+    no_validate: bool = typer.Option(
+        False, "--no-validate", help="Explicitly allow unvalidated CBOR output"
+    ),
+) -> None:
+    """Convert CBOR diagnostic notation to binary CBOR and check CDDL."""
+    _require_validation_options(schema, rule, no_validate)
+    try:
+        data = input.read_bytes() if input is not None else sys.stdin.buffer.read()
+        encoded, warnings = diagnostic_to_cbor(data)
+        if warnings:
+            typer.echo(warnings, err=True)
+        if schema is not None:
+            warnings = validate_cbor(encoded, schema, rule)
+            if warnings:
+                typer.echo(warnings, err=True)
+        else:
+            typer.echo("Warning: CBOR output has not been schema-validated.", err=True)
+        if output is not None:
+            output.write_bytes(encoded)
+        else:
+            sys.stdout.buffer.write(encoded)
+    except (OSError, UnicodeError, ValueError, RuntimeError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(1) from exc
+
+
+def diag2cbor_main() -> None:
+    typer.run(diag2cbor)
 
 
 @app.command()

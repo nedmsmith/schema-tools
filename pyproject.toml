@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "schema-tools"
-version = "0.1.0a1"
+version = "0.1.0a2"
 description = "Schema transformation tooling for CBOR, CDDL, CESR, and other formats"
 readme = "README.md"
 requires-python = ">=3.8"
@@ -42,6 +42,7 @@ dev = [
 
 [project.scripts]
 schema-tools = "schema_tools.cli:app"
+diag2cbor = "schema_tools.cli:diag2cbor_main"
 json2cesr = "schema_tools.cli:json2cesr_main"
 cesr2pretty = "schema_tools.cli:cesr2pretty_main"
 

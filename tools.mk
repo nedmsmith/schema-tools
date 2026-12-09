@@ -36,8 +36,8 @@ tools:
 		echo "Error: Unable to import keripy; check the error above and ensure libsodium is discoverable." >&2; \
 		exit 1; \
 	fi
-	@if [ ! -x "$(CESR_VENV)/bin/json2cesr" ] || [ ! -x "$(CESR_VENV)/bin/cesr2pretty" ]; then \
-		echo "Error: CESR command entry points are missing from $(CESR_VENV)/bin." >&2; \
+	@if [ ! -x "$(CESR_VENV)/bin/diag2cbor" ] || [ ! -x "$(CESR_VENV)/bin/json2cesr" ] || [ ! -x "$(CESR_VENV)/bin/cesr2pretty" ]; then \
+		echo "Error: Tool command entry points are missing from $(CESR_VENV)/bin." >&2; \
 		exit 1; \
 	fi
-	@echo "CESR tools are installed in $(CESR_VENV)/bin."
+	@echo "Schema tools are installed in $(CESR_VENV)/bin."

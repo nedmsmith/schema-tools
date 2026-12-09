@@ -18,11 +18,16 @@ pip install uv
 uv sync
 ```
 
-To install the `0.1.0a1` CESR release from GitHub into an active Python 3.14
-environment:
+To install the `0.1.0a2` release from GitHub:
 
 ```bash
-uv pip install 'schema-tools[cesr] @ git+https://github.com/nedmsmith/schema-tools.git@v0.1.0a1'
+uv pip install 'schema-tools @ git+https://github.com/nedmsmith/schema-tools.git@v0.1.0a2'
+```
+
+For the CESR tools, install the `cesr` extra in an active Python 3.14 environment:
+
+```bash
+uv pip install 'schema-tools[cesr] @ git+https://github.com/nedmsmith/schema-tools.git@v0.1.0a2'
 ```
 
 ### CESR tools setup
@@ -50,16 +55,17 @@ cesr2pretty examples/cesr/simple.cesr
 into a separate Python 3.14 environment. In a new shell, activate that
 environment and, on macOS, set `DYLD_LIBRARY_PATH` again.
 
-To exercise the examples from the project root, install the Ruby `cddl` tool
-and run:
+To exercise the examples from the project root, install the Ruby `cddl` and
+`cbor-diag` tools and run:
 
 ```bash
 gem install cddl -v 0.12.14
+gem install cbor-diag -v 0.9.7
 make examples
 ```
 
-This sets up the CESR tools, checks conversion and inspection against the
-existing examples, and converts SHA-256 and Blake2b-512 SAID JSON examples to
+This sets up the tools, checks CBOR and CESR conversion and inspection against
+the existing examples, and converts SHA-256 and Blake2b-512 SAID JSON examples to
 CESR using a pinned `ietf-said` CDDL export. It requires `curl` and internet
 access to download the export, verifies its checksum, and does not overwrite
 the example files.
@@ -84,6 +90,31 @@ test.
 schema-tools cbor encode --input data.json --output data.cbor
 schema-tools cbor decode --input data.cbor
 ```
+
+### CBOR diagnostic notation to CBOR
+
+Install Ruby's `cbor-diag` (tested with version 0.9.7) and `cddl` (tested with
+version 0.12.14) and ensure `diag2cbor.rb` and `cddl` are on `PATH`:
+
+```bash
+gem install cbor-diag -v 0.9.7
+gem install cddl -v 0.12.14
+diag2cbor examples/cbor/sensor.diag --schema examples/cbor/sensor.cddl -o sensor.cbor
+# Equivalently: schema-tools diag2cbor examples/cbor/sensor.diag --schema examples/cbor/sensor.cddl
+```
+
+The wrapper uses `diag2cbor.rb` to convert diagnostic notation, then checks
+the resulting binary CBOR with `cddl` before writing any output. The schema's
+first rule is used unless `--rule` selects another. Omit the input file to read
+stdin; omit `--output` to write binary CBOR to stdout. Errors and warnings go
+to stderr.
+
+Validated output must contain exactly one CBOR item; CBOR sequences are not
+supported by this validation. The single-item check uses `cbor2` decoding,
+which can reject registered tags with semantically invalid contents even if
+the CDDL validator would accept them. For debugging, `--no-validate` explicitly
+skips the schema check and permits sequences, with a warning. This validates
+only what the supplied CDDL expresses; it does not verify digests against preimages.
 
 ### JSON to CESR prototype
 
@@ -197,7 +228,7 @@ decoded = decoder.decode(encoded)
 src/schema_tools/
 ├── core/           # Shared transformation framework
 ├── cbor/           # CBOR utilities and transformations
-├── cddl/           # CDDL support (future)
+├── cddl/           # External CDDL validation
 ├── cesr/           # CESR conversion prototype
 ├── cli.py          # CLI entry point
 └── __init__.py
